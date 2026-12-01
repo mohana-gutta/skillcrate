@@ -22,5 +22,29 @@
       "portable"
     ],
     "permission_profile": "read-only"
+  },
+  {
+    "name": "transitive-fix-planner",
+    "version": "0.1.0",
+    "description": "Explains why a transitive dependency security alert is stuck in an npm lockfile and recommends refresh, override, upgrade or wait. Also checks a bot PR for dropped overrides and manifest/lockfile desync. Every statement is typed as fact, assumption or forecast.",
+    "platforms": [
+      "claude",
+      "codex",
+      "gemini",
+      "portable"
+    ],
+    "permission_profile": "read-only"
+  },
+  {
+    "name": "migration-code-compat-gate",
+    "version": "0.1.0",
+    "description": "Checks whether a Postgres migration breaks the application code still deployed, by scanning the code at the deployed git ref instead of the working tree. Verdicts are computed by a deterministic script.",
+    "platforms": [
+      "claude",
+      "codex",
+      "gemini",
+      "portable"
+    ],
+    "permission_profile": "elevated"
   }
 ]

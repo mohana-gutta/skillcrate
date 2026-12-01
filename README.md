@@ -11,6 +11,8 @@ Docs: see the [wiki pages](wiki/Home.md) for the catalog, architecture, release 
 |---|---|---|---|
 | [`iam-policy-diff-reviewer`](#iam-policy-diff-reviewer) | 0.2.0 | Claude Code, Codex, Gemini CLI, portable | read-only |
 | [`actions-cache-key-auditor`](#actions-cache-key-auditor) | 0.1.1 | Claude Code, Codex, Gemini CLI, portable | read-only |
+| [`transitive-fix-planner`](#transitive-fix-planner) | 0.1.0 | Claude Code, Codex, Gemini CLI, portable | read-only |
+| [`migration-code-compat-gate`](#migration-code-compat-gate) | 0.1.0 | Claude Code, Codex, Gemini CLI, portable | elevated |
 <!-- plugins:table:end -->
 
 ## Install
@@ -149,8 +151,8 @@ python3 scripts/cache_audit.py --path examples/repo --patches
 
 ## Persona skills library (SDLC roles with industry overlays)
 
-A separate set of role skills for AI agents: product manager, solution architect, data engineer, SRE, security engineer, controller, revenue accountant, sales operations and 27 more, each producing named deliverables
-(PRD, architecture decisions, threat model, test plan, SLOs, ...). Retail Media, Healthcare and Insurance have 11 sector overlays each, E-commerce and Banking 10, Manufacturing 9 and SaaS 12, 30 sector profiles, 11 niche technology and domain specialty skills (Snowflake, Kafka, dbt, ASC 606, FHIR, ISO 20022, ...), month-end close and revenue-to-cash workflows, with domain-specific steps and checks
+A separate set of role skills for AI agents: product manager, solution architect, data engineer, SRE, security engineer, technical writer, product analyst, controller, revenue accountant, sales operations and 27 more, each producing named deliverables
+(PRD, architecture decisions, threat model, test plan, SLOs, ...). Retail Media, Healthcare and Insurance have 11 sector overlays each, E-commerce and Banking 10, Manufacturing 9 and SaaS 12, plus 10-13 overlays each for 23 more sectors and 5 for cybersecurity and IT services, so all 31 sector profiles have them, 20 niche technology and domain specialty skills (Snowflake, Kafka, dbt, Kubernetes, AWS/Azure/GCP data platforms, ASC 606, FHIR, ISO 20022, ...), month-end close and revenue-to-cash workflows, with domain-specific steps and checks
 (for example ad-event deduplication and ROAS reconciliation, or HL7/FHIR interfaces and PHI audit trails). It lives under `skills/` in a clone of this repo and is not part of the plugin table above.
 
 ```bash
@@ -158,7 +160,174 @@ python scripts/recommend_skills.py --sector healthcare --team "Product Manager,S
 ```
 
 `--install .agents/skills` is the Codex equivalent. The command prints the skills it chose, an ordered plan (parallel where inputs allow) and the approvals a human must give.
-See [skills/README.md](skills/README.md) and [docs/skills/SELECTION.md](docs/skills/SELECTION.md). All skills are drafts that have not been reviewed by domain experts.
+See [skills/README.md](skills/README.md) and [docs/skills/SELECTION.md](docs/skills/SELECTION.md). All skills are drafts that have not been reviewed by domain experts; see the [audit](docs/skills/AUDIT.md) and [per-skill scorecard](docs/skills/SCORECARD.md).
+
+<!-- plugin:transitive-fix-planner:start -->
+## transitive-fix-planner
+
+Explains why a transitive dependency security alert is stuck in an npm lockfile and recommends refresh, override, upgrade or wait. Also checks a bot PR for dropped overrides and manifest/lockfile desync. Every statement is typed as fact, assumption or forecast.
+
+### Install
+
+**Claude Code**
+```
+/plugin marketplace add mohana-gutta/skillcrate
+/plugin install transitive-fix-planner@skillcrate
+```
+
+**Gemini CLI** (from a clone of this repo)
+```bash
+gemini extensions link plugins/gemini/transitive-fix-planner
+```
+
+**Codex** (from a clone; use `.agents/skills/` in a repo instead of `~/` for one repo only)
+```bash
+mkdir -p ~/.agents/skills && cp -r plugins/codex/transitive-fix-planner/.agents/skills/transitive-fix-planner ~/.agents/skills/
+```
+
+**Any other agent**: copy `plugins/portable/transitive-fix-planner` into its skills directory.
+
+### Usage
+
+# Usage
+
+## Agent prompts
+
+- "Why is the lodash alert stuck in this repo? Vulnerable range is `<4.17.21`, patched is `4.17.21`."
+- "Review this Dependabot PR: did it drop our overrides or desync package.json and the lockfile?"
+
+The agent loads `SKILL.md`, runs the commands below, and reports facts, assumptions and forecasts separately.
+
+## Direct commands
+
+Plan a stuck transitive alert (from the capability folder):
+
+```
+python scripts/tfp.py analyze --repo examples/analyze --package vuln-pkg --vulnerable '<1.1.0' --patched 1.1.0 --format md
+```
+
+Optional severity and registry facts:
+
+```
+python scripts/tfp.py analyze --repo . --package vuln-pkg --vulnerable '<1.1.0' --patched 1.1.0 --severity low --registry-facts examples/registry-facts.json
+```
+
+Check a bot PR from four plain files (base and head copies):
+
+```
+python scripts/tfp.py pr-check --base-manifest examples/pr-check/base/package.json --head-manifest examples/pr-check/head/package.json --base-lock examples/pr-check/base/package-lock.json --head-lock examples/pr-check/head/package-lock.json --format md
+```
+
+Add `--fail-on-findings` to exit with code 1 when high or medium findings exist. Default output is JSON; use `--format md` for a readable report.
+
+## Registry facts file (optional)
+
+A JSON file you supply, never fetched by this tool:
+
+```
+{"fetched_at": "2025-01-01T00:00:00Z", "parents": {"parent-lib": {"latest": "2.0.0", "latest_dependencies": {"vuln-pkg": "^1.1.0"}}}}
+```
+
+Without it, decisions that depend on newer parent releases carry an explicit assumption.
+
+## Limits
+
+- npm `package-lock.json` lockfileVersion 2 or 3 only. pnpm, yarn and bun lockfiles exit with code 4. This is a deliberate scope reduction from the original design.
+- No network, no git, no package-manager execution, no file writes. It reads only the lockfile (and the files you pass to pr-check).
+- npm lockfiles do not record overrides, so an override counts as reflected when the resolved versions satisfy its spec. Nested override objects and selector keys are not checked and this is stated in the report.
+- Prerelease handling in range matching is simplified (prereleases are ordered below releases but not excluded from ranges).
+- Peer dependency edges inherit the class of the declaring parent, reported as an assumption.
+- Reachability of vulnerable code is not analyzed. An override can break its parent: always install and run tests.
+- Caps: 50 MB per file, 200000 packages, 50 paths per instance, 10 s time limit (exit 6).
+<!-- plugin:transitive-fix-planner:end -->
+
+<!-- plugin:migration-code-compat-gate:start -->
+## migration-code-compat-gate
+
+Checks whether a Postgres migration breaks the application code still deployed, by scanning the code at the deployed git ref instead of the working tree. Verdicts are computed by a deterministic script.
+
+### Install
+
+**Claude Code**
+```
+/plugin marketplace add mohana-gutta/skillcrate
+/plugin install migration-code-compat-gate@skillcrate
+```
+
+**Gemini CLI** (from a clone of this repo)
+```bash
+gemini extensions link plugins/gemini/migration-code-compat-gate
+```
+
+**Codex** (from a clone; use `.agents/skills/` in a repo instead of `~/` for one repo only)
+```bash
+mkdir -p ~/.agents/skills && cp -r plugins/codex/migration-code-compat-gate/.agents/skills/migration-code-compat-gate ~/.agents/skills/
+```
+
+**Any other agent**: copy `plugins/portable/migration-code-compat-gate` into its skills directory.
+
+### Usage
+
+# Usage
+
+`migration-code-compat-gate` tells you whether a Postgres migration would break the application version that is **still deployed**. It reads the code from the deployed git ref (a release tag or any ref) using read-only git commands. It never checks out files, never touches the network and never modifies your repository.
+
+## Agent prompts
+
+- "Check `db/migrations/0042_drop_legacy.sql` against the code deployed at tag `v1.8.0`."
+- "Will the migrations in this PR break production? Production runs `v2.3.1`, base branch is `main`."
+- "Run the migration compatibility gate and give me an expand/backfill/contract plan for anything that breaks."
+
+## Direct commands
+
+```
+# Migration files vs. the code at a deployed ref
+python3 scripts/mcg.py check --repo . --migrations db/migrations --deployed-ref v1.8.0
+
+# PR mode: analyze .sql files changed between a base ref and HEAD
+python3 scripts/mcg.py check --repo . --base origin/main --deployed-ref v1.8.0 --format json
+
+# Fail CI on unknown results too
+python3 scripts/mcg.py check --repo . --migrations m.sql --fail-on unknown
+```
+
+Options: `--repo`, `--migrations` (files or directories), `--base`, `--deployed-ref`, `--format md|json`, `--fail-on breaks|unknown|never`.
+
+Deployed ref resolution order: `--deployed-ref`, `MCG_DEPLOYED_REF`, latest tag reachable from HEAD, `origin/main` (with a warning). The resolved ref and SHA are always printed.
+
+Exit codes: `0` nothing breaking, `1` a change breaks the deployed version, `2` unknown (only with `--fail-on unknown`), `3` usage or git error.
+
+## Detected changes
+
+`DROP TABLE`, `ALTER TABLE ... RENAME TO`, `RENAME COLUMN`, `DROP COLUMN`, `ALTER COLUMN ... TYPE`, `ALTER COLUMN ... SET NOT NULL`, and `ADD COLUMN ... NOT NULL` without a default. Multiple comma-separated actions in one `ALTER TABLE` are handled.
+
+## Verdicts
+
+- `BREAKS_OLD_VERSION`: at least one medium or high confidence reference exists in the deployed code.
+- `NO_REFERENCES_FOUND`: no static reference found. This is **not** a proof of safety.
+- `UNKNOWN`: only low-confidence matches, or the scan was truncated or failed.
+- `NO_BREAKING_CHANGES_DETECTED`: none of the supported change types appears in the migrations.
+
+## Configuration
+
+Optional `.mcg.toml` in the repo root:
+
+```toml
+ignore_paths = ["vendor/", "docs/"]   # substrings, added to the defaults migrations/ and db/migrate/
+max_hits = 2000                        # scan cap per search term; exceeding it gives UNKNOWN
+```
+
+In `--base` mode the file is read from the base ref, so a PR cannot hide breakage. The number of ignored hits is reported.
+
+## Limits (read these)
+
+- Static text search with word-boundary matching. It does **not** parse SQL with a real Postgres parser (standard library only), so dollar-quoted bodies and string literals containing `--` or `;` can confuse statement splitting.
+- ORM awareness is limited to explicit table names: Django `db_table`, SQLAlchemy `__tablename__`, Prisma `@@map`, Drizzle `pgTable('name')`. Django default table names (`app_model`) and Prisma/Drizzle column mappings are not resolved.
+- Dynamic SQL, query builders, raw string concatenation, and consumers in other repositories are invisible. Hence the name `NO_REFERENCES_FOUND`.
+- Column matching is by word, so common column names can produce false positives (comments are downgraded to low confidence).
+- Only Postgres-style DDL in `.sql` files is analyzed. Migrations written in Python or other DSLs are not.
+- Report snippets are source lines and may contain sensitive text. Be careful with CI logs.
+<!-- plugin:migration-code-compat-gate:end -->
 
 ## Downloads
 

@@ -1,0 +1,1 @@
+{"name":"demo","version":"1.0.0","dependencies":{"parent-lib":"^1.0.0"},"overrides":{"vuln-pkg":"1.1.0"}}
